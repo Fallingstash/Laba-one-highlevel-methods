@@ -11,6 +11,8 @@ mkdir -p build
 
 mapfile -t SOURCES < <(find src -name '*.kt')
 mapfile -t TESTS < <(find tests -name '*.kt')
+# KOTLINC_OPTS намеренно разбивается на отдельные опции
+# shellcheck disable=SC2086
 kotlinc $KOTLINC_OPTS -cp "$CLI$SEP$JUNIT$SEP$H2" "${SOURCES[@]}" "${TESTS[@]}" -include-runtime -d build/tests.jar
 
 echo "Собрано: build/tests.jar"

@@ -1,0 +1,86 @@
+name: CI
+
+# Проверка pull request в основную ветку. Имя основной ветки: main
+# (если у репозитория другая основная ветка, заменить здесь и в cd.yml).
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up toolchain
+        uses: ./.github/actions/setup
+
+      - name: Build JAR
+        run: bash scripts/build.sh
+
+      - name: Unit tests (JUnit)
+        run: bash scripts/run-tests.sh
+
+      - name: Application tests (test.sh)
+        run: bash scripts/test.sh
+
+      - name: Upload JUnit reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-reports
+          path: build/reports
+          if-no-files-found: ignore
+
+  quality:
+    name: SonarCloud analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0   # полная история нужна анализатору для определения нового кода
+
+      - name: Check Sonar configuration
+        run: |
+          if grep -q REPLACE sonar-project.properties; then
+            echo "::error file=sonar-project.properties::Заполните sonar.organization и sonar.projectKey"
+            exit 1
+          fi
+
+      - name: SonarCloud scan
+        uses: SonarSource/sonarqube-scan-action@v7
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: -Dsonar.qualitygate.wait=true
+
+  notify:
+    name: Telegram notification
+    needs: [build-and-test, quality]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts
+
+      - name: Notify in Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          bash scripts/notify-telegram.sh \
+            "Сборка и тесты=${{ needs.build-and-test.result }}" \
+            "Анализ качества=${{ needs.quality.result }}"

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Сквозные тесты: создают тестовую базу, запускают app.jar и проверяют код ответа.
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 source scripts/config.sh
 
 TEST_DB_DIR=./build/test-db

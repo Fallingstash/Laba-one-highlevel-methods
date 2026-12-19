@@ -1,0 +1,25 @@
+name: Setup toolchain
+description: JDK 21, компилятор Kotlin и зависимости из lib/ с кэшем
+
+runs:
+  using: composite
+  steps:
+    - name: Set up JDK 21
+      uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: '21'
+
+    - name: Cache Kotlin compiler and libraries
+      uses: actions/cache@v5
+      with:
+        path: |
+          ~/.kotlinc
+          lib
+        key: toolchain-${{ runner.os }}-${{ hashFiles('scripts/config.sh') }}
+
+    - name: Install Kotlin and download dependencies
+      shell: bash
+      run: |
+        bash scripts/install-kotlin.sh
+        bash scripts/fetch-deps.sh all

@@ -2,7 +2,7 @@
 
 ## Авторы
 
-* Солдатов Александр, ПИ-241
+* Александр Солдатов, ПИ-241
 * Арестова Елена, ПИ-241
 
 ## Описание
@@ -36,7 +36,16 @@ scripts/
 ├── init.sql           схема базы
 ├── fill.sql           тестовые данные
 ├── init-db.sh         создание и заполнение базы
-└── build.sh, run.sh, test.sh, build-tests.sh, run-tests.sh, fetch-deps.sh, config.sh
+├── build.sh, run.sh, test.sh, build-tests.sh, run-tests.sh   сборка, запуск, тесты
+├── docker-build.sh, docker-test.sh                           сборка и проверка Docker-образа
+├── notify-telegram.sh, release-notes.sh                      уведомления и текст релиза
+└── install-kotlin.sh, fetch-deps.sh, config.sh               установка компилятора и зависимостей
+.github/
+├── workflows/ci.yml   проверка pull request
+├── workflows/cd.yml   выпуск при push в main
+└── actions/setup/     общий шаг: JDK, Kotlin, зависимости, кэш
+Dockerfile             образ приложения (fat jar + база H2)
+sonar-project.properties  настройки анализа SonarCloud
 tests/                 модульные тесты JUnit 5 (структура пакетов повторяет src/)
 tools/GenHash.kt       инструмент: соль и хэш для пары логин/пароль (в приложение не входит)
 doc/                   lab2 (анализ SOLID, планы), lab5 (testable.md), lab6 (sql-plan.md)
@@ -119,6 +128,48 @@ bash scripts/test.sh        # сквозные: создают тестовую 
 * Один класс: `bash scripts/run-tests.sh --select-class domain.ResourcePathTest`.
 * Отчёт о тестопригодности: `doc/lab5/testable.md`.
 
+## CI/CD и Docker
+
+Подробная инструкция по настройке секретов и сервисов: `doc/ci-cd.md`.
+
+### Локальные команды
+
+```bash
+bash scripts/init-db.sh        # создать базу (один раз)
+bash scripts/build.sh          # сборка app.jar (fat jar: Kotlin, kotlinx-cli, драйвер H2 внутри)
+bash scripts/run-tests.sh      # модульные тесты JUnit
+bash scripts/test.sh           # тесты всего приложения (создаёт тестовую базу в build/test-db)
+```
+
+### Docker
+
+```bash
+bash scripts/build.sh
+docker build -t <DOCKERHUB_USERNAME>/access-control:v1.0.0 .      # или: bash scripts/docker-build.sh <имя:тег>
+docker run --rm <DOCKERHUB_USERNAME>/access-control:v1.0.0 --login alice --password qwerty --action read --resource A.B.C --volume 10
+echo $?                                                           # код завершения приложения (0)
+bash scripts/docker-test.sh <DOCKERHUB_USERNAME>/access-control:v1.0.0   # проверка кодов 0, 5, 1, 1, 9
+```
+
+Аргументы после имени образа передаются приложению (`ENTRYPOINT` в exec-форме), код завершения контейнера равен коду приложения.
+Образ содержит готовую базу H2 (создаётся при сборке образа теми же `init.sql` и `fill.sql`).
+
+Публичный репозиторий образов: https://hub.docker.com/r/<DOCKERHUB_USERNAME>/access-control
+
+### Workflow
+
+| | CI (`ci.yml`) | CD (`cd.yml`) |
+|-|---------------|---------------|
+| Основная ветка | `main` | `main` |
+| Запуск | открытие и обновление pull request в `main` | push в `main` (например, слияние pull request) |
+| Шаги | сборка JAR, модульные тесты, `test.sh`, SonarCloud, Telegram | сборка JAR, модульные тесты, `test.sh`, SonarCloud (quality gate), сборка и проверка образа, публикация образа, GitHub Release с jar, Telegram |
+
+**Условие публикации.** Образ, релиз и jar публикуются только если в том же запуске CD для того же коммита успешно прошли: сборка, модульные тесты, `test.sh`, quality gate SonarCloud и запуск контейнеров из собранного образа (коды 0, 5, 1 совпали с ожидаемыми). Jobs `docker` и `release` зависят от `verify` через `needs`, поэтому при любом провале они не запускаются. Образ и jar в релизе собраны из одного коммита: jar строится один раз в `verify`, его SHA-256 проверяется перед сборкой образа и перед созданием релиза, а коммит записан в метку образа и в тег релиза.
+
+Секреты репозитория: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SONAR_TOKEN`.
+
+Релиз содержит самодостаточный fat jar (`java -jar access-control-<версия>.jar` без `lib/` и classpath), скрипты базы и `SHA256SUMS`.
+
 ## Принятые решения
 
 * Доступ по умолчанию закрыт; право на родителя действует на всех потомков, право на потомка не даёт доступа к родителю (правило в `PermissionPolicy`, в базе наследование не хранится).
@@ -131,3 +182,7 @@ bash scripts/test.sh        # сквозные: создают тестовую 
 * Пока база недоступна, код 9 или 10 возвращается раньше проверок формата (пользователя ищут первым).
 * Встроенная H2 открывается одним процессом: два одновременных запуска на одном файле дадут второму код 9.
 * Значение аргумента `-h` или `--help` (например, пароль) воспринимается как запрос справки.
+
+10.
+* Телеграмм-бот не подключался, в связи с трудностью работы с мессенджером из-за ограничений.
+

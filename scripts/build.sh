@@ -12,6 +12,8 @@ mkdir -p build/classes
 # все исходники приложения; tools/ и tests/ в сборку не входят.
 # Драйвер H2 для компиляции не нужен: код использует только java.sql, драйвер подхватывается при запуске.
 mapfile -t SOURCES < <(find src -name '*.kt')
+# KOTLINC_OPTS намеренно разбивается на отдельные опции
+# shellcheck disable=SC2086
 kotlinc $KOTLINC_OPTS -cp "$CLI" "${SOURCES[@]}" -include-runtime -d build/app-tmp.jar
 
 # «толстый» jar: наш код + stdlib + kotlinx-cli + драйвер H2

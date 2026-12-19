@@ -1,0 +1,185 @@
+name: CD
+
+# Выпуск при push в основную ветку (main). Публикация образа, релиза и артефакта
+# возможна только после успешных: сборки, модульных тестов, тестов приложения,
+# анализа качества (quality gate) ЭТОГО ЖЕ коммита и проверки запуска собранного образа.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-main
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Build, tests and quality gate
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      jar_sha256: ${{ steps.artifact.outputs.sha256 }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up toolchain
+        uses: ./.github/actions/setup
+
+      - name: Compute version
+        id: version
+        run: echo "version=v1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Build JAR
+        run: bash scripts/build.sh
+
+      - name: Unit tests (JUnit)
+        run: bash scripts/run-tests.sh
+
+      - name: Application tests (test.sh)
+        run: bash scripts/test.sh
+
+      - name: Check Sonar configuration
+        run: |
+          if grep -q REPLACE sonar-project.properties; then
+            echo "::error file=sonar-project.properties::Заполните sonar.organization и sonar.projectKey"
+            exit 1
+          fi
+
+      - name: SonarCloud scan (quality gate of this commit)
+        uses: SonarSource/sonarqube-scan-action@v7
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: -Dsonar.qualitygate.wait=true
+
+      - name: Prepare build artifact
+        id: artifact
+        run: |
+          mkdir -p dist
+          cp app.jar dist/app.jar
+          cp scripts/init.sql scripts/fill.sql dist/
+          echo "sha256=$(sha256sum app.jar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist
+          if-no-files-found: error
+
+  docker:
+    name: Docker image (build, check, publish)
+    needs: verify
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/access-control
+      VERSION: ${{ needs.verify.outputs.version }}
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      - name: Verify artifact is the one that passed checks
+        run: |
+          echo "${{ needs.verify.outputs.jar_sha256 }}  dist/app.jar" | sha256sum -c -
+          cp dist/app.jar app.jar
+
+      - name: Build Docker image
+        run: bash scripts/docker-build.sh "$IMAGE:$VERSION"
+
+      - name: Check image revision label
+        run: |
+          label=$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE:$VERSION")
+          test "$label" = "$GITHUB_SHA"
+
+      - name: Run containers and compare exit codes
+        run: bash scripts/docker-test.sh "$IMAGE:$VERSION"
+
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: echo "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+
+      - name: Push verified image
+        id: push
+        run: |
+          docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:latest"
+          echo "digest=$(docker inspect --format '{{ index .RepoDigests 0 }}' "$IMAGE:$VERSION" | cut -d@ -f2)" >> "$GITHUB_OUTPUT"
+
+  release:
+    name: GitHub Release
+    needs: [verify, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/access-control
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts
+
+      - name: Download build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      - name: Verify artifact is the one that passed checks
+        run: echo "${{ needs.verify.outputs.jar_sha256 }}  dist/app.jar" | sha256sum -c -
+
+      - name: Prepare release files
+        run: |
+          mkdir release
+          cp dist/app.jar "release/access-control-${VERSION}.jar"
+          cp dist/init.sql dist/fill.sql release/
+          (cd release && sha256sum "access-control-${VERSION}.jar" init.sql fill.sql > SHA256SUMS)
+          bash scripts/release-notes.sh "$VERSION" "$IMAGE" "${{ needs.docker.outputs.digest }}" "$GITHUB_SHA" > release-notes.md
+
+      - name: Create GitHub Release
+        run: |
+          gh release create "$VERSION" \
+            "release/access-control-${VERSION}.jar" release/init.sql release/fill.sql release/SHA256SUMS \
+            --target "$GITHUB_SHA" \
+            --title "Access Control $VERSION" \
+            --notes-file release-notes.md
+
+  notify:
+    name: Telegram notification
+    needs: [verify, docker, release]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts
+
+      - name: Notify in Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          bash scripts/notify-telegram.sh \
+            "Сборка, тесты и анализ=${{ needs.verify.result }}" \
+            "Docker-образ=${{ needs.docker.result }}" \
+            "Релиз=${{ needs.release.result }}"
