@@ -34,10 +34,10 @@ jobs:
         id: version
         run: echo "version=v1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
-      - name: Build JAR
+      - name: Build JAR (Maven)
         run: bash scripts/build.sh
 
-      - name: Unit tests (JUnit)
+      - name: Unit tests (JUnit, Maven)
         run: bash scripts/run-tests.sh
 
       - name: Application tests (test.sh)
@@ -61,9 +61,9 @@ jobs:
         id: artifact
         run: |
           mkdir -p dist
-          cp app.jar dist/app.jar
+          cp target/app.jar dist/app.jar
           cp scripts/init.sql scripts/fill.sql dist/
-          echo "sha256=$(sha256sum app.jar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum target/app.jar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
@@ -94,7 +94,8 @@ jobs:
       - name: Verify artifact is the one that passed checks
         run: |
           echo "${{ needs.verify.outputs.jar_sha256 }}  dist/app.jar" | sha256sum -c -
-          cp dist/app.jar app.jar
+          mkdir -p target
+          cp dist/app.jar target/app.jar
 
       - name: Build Docker image
         run: bash scripts/docker-build.sh "$IMAGE:$VERSION"

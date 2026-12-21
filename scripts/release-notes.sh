@@ -26,14 +26,19 @@ echo \$?
 
 ### Запуск fat JAR (без lib/ и classpath)
 
-В файл \`access-control-$VERSION.jar\` упакованы Kotlin, kotlinx-cli и драйвер H2. Базу данных создают скриптами из этого же релиза, используя сам jar:
+В файл \`access-control-$VERSION.jar\` (Spring Boot) упакованы все зависимости: Kotlin, kotlinx-cli, Spring, Logback и драйвер H2. Базу данных создают скриптами из этого же релиза, используя сам jar (драйвер лежит внутри, поэтому утилита H2 запускается через \`PropertiesLauncher\`):
 
 \`\`\`bash
 mkdir -p data
-java -cp access-control-$VERSION.jar org.h2.tools.RunScript -url jdbc:h2:file:./data/access -user sa -password "" -script init.sql
-java -cp access-control-$VERSION.jar org.h2.tools.RunScript -url jdbc:h2:file:./data/access -user sa -password "" -script fill.sql
+for script in init.sql fill.sql; do
+  java -cp access-control-$VERSION.jar -Dloader.main=org.h2.tools.RunScript \\
+    org.springframework.boot.loader.launch.PropertiesLauncher \\
+    -url jdbc:h2:file:./data/access -user sa -password "" -script \$script
+done
 java -jar access-control-$VERSION.jar --login alice --password qwerty --action read --resource A.B.C --volume 10
 \`\`\`
+
+Журнал работы пишется в файл \`./logs/access-control.log\` (другой путь: переменная окружения \`ACCESS_LOG_PATH\`), в консоль приложение ничего не выводит.
 
 Контрольные суммы SHA-256: файл \`SHA256SUMS\`.
 NOTES
