@@ -1,5 +1,6 @@
-app.jar
-build/
-out/
-lib/*.jar
 data/
+target/
+logs/
+.idea/
+*.iml
+.mvn/wrapper/maven-wrapper.jar

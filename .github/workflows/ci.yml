@@ -25,10 +25,10 @@ jobs:
       - name: Set up toolchain
         uses: ./.github/actions/setup
 
-      - name: Build JAR
+      - name: Build JAR (Maven)
         run: bash scripts/build.sh
 
-      - name: Unit tests (JUnit)
+      - name: Unit tests (JUnit, Maven)
         run: bash scripts/run-tests.sh
 
       - name: Application tests (test.sh)
@@ -39,7 +39,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: junit-reports
-          path: build/reports
+          path: target/surefire-reports
           if-no-files-found: ignore
 
   quality:

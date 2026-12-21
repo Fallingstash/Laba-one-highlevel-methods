@@ -1,5 +1,5 @@
 name: Setup toolchain
-description: JDK 21, компилятор Kotlin и зависимости из lib/ с кэшем
+description: JDK 21 и кэш локального репозитория Maven (сам Maven скачивает Maven Wrapper)
 
 runs:
   using: composite
@@ -9,17 +9,8 @@ runs:
       with:
         distribution: temurin
         java-version: '21'
+        cache: maven
 
-    - name: Cache Kotlin compiler and libraries
-      uses: actions/cache@v5
-      with:
-        path: |
-          ~/.kotlinc
-          lib
-        key: toolchain-${{ runner.os }}-${{ hashFiles('scripts/config.sh') }}
-
-    - name: Install Kotlin and download dependencies
+    - name: Make Maven Wrapper executable
       shell: bash
-      run: |
-        bash scripts/install-kotlin.sh
-        bash scripts/fetch-deps.sh all
+      run: chmod +x mvnw

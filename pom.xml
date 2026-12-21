@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.5.6</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.example</groupId>
+    <artifactId>access-control</artifactId>
+    <version>1.0.0</version>
+    <name>Access Control</name>
+    <description>Консольное приложение проверки доступа к ресурсам (Kotlin, Spring Boot как DI-контейнер, H2)</description>
+
+    <properties>
+        <java.version>21</java.version>
+        <kotlin.version>2.2.0</kotlin.version>
+        <kotlinx-cli.version>0.3.6</kotlinx-cli.version>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- главный класс для spring-boot-maven-plugin (top-level main из AccessControlApplication.kt) -->
+        <start-class>com.example.accesscontrol.AccessControlApplicationKt</start-class>
+    </properties>
+
+    <dependencies>
+        <!-- Spring Boot без web: только IoC/DI-контейнер, Logback и SLF4J -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter</artifactId>
+        </dependency>
+
+        <!-- Поддержка Kotlin в Spring -->
+        <dependency>
+            <groupId>org.jetbrains.kotlin</groupId>
+            <artifactId>kotlin-reflect</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.jetbrains.kotlin</groupId>
+            <artifactId>kotlin-stdlib</artifactId>
+        </dependency>
+
+        <!-- Разбор аргументов командной строки (jvm-вариант: в Maven нужен суффикс -jvm) -->
+        <dependency>
+            <groupId>org.jetbrains.kotlinx</groupId>
+            <artifactId>kotlinx-cli-jvm</artifactId>
+            <version>${kotlinx-cli.version}</version>
+        </dependency>
+
+        <!-- Драйвер H2. Версию задаёт Spring Boot. Scope compile: RunScript нужен тестам -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+        </dependency>
+
+        <!-- JUnit 5 (+ Spring Test для проверки DI) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <!-- Итоговый файл: target/app.jar -->
+        <finalName>app</finalName>
+        <sourceDirectory>${project.basedir}/src/main/kotlin</sourceDirectory>
+        <testSourceDirectory>${project.basedir}/src/test/kotlin</testSourceDirectory>
+
+        <plugins>
+            <!-- fat jar: spring-boot:repackage выполняется на фазе package -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+
+            <plugin>
+                <groupId>org.jetbrains.kotlin</groupId>
+                <artifactId>kotlin-maven-plugin</artifactId>
+                <configuration>
+                    <args>
+                        <arg>-Xjsr305=strict</arg>
+                    </args>
+                    <compilerPlugins>
+                        <!-- all-open для классов с аннотациями Spring (@Component, @Configuration, ...) -->
+                        <plugin>spring</plugin>
+                    </compilerPlugins>
+                </configuration>
+                <dependencies>
+                    <dependency>
+                        <groupId>org.jetbrains.kotlin</groupId>
+                        <artifactId>kotlin-maven-allopen</artifactId>
+                        <version>${kotlin.version}</version>
+                    </dependency>
+                </dependencies>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -24,10 +24,11 @@ flowchart LR
 |------|------------|
 | `.github/workflows/ci.yml` | проверка pull request в `main`: сборка, JUnit, `test.sh`, SonarCloud, Telegram |
 | `.github/workflows/cd.yml` | выпуск при push в `main`: проверки, образ, релиз, Telegram |
-| `.github/actions/setup/action.yml` | общий шаг: JDK 21, компилятор Kotlin, зависимости из `lib/`, кэш |
+| `.github/actions/setup/action.yml` | общий шаг: JDK 21 и кэш Maven (`actions/setup-java` с `cache: maven`) |
 | `Dockerfile`, `.dockerignore` | образ приложения |
 | `sonar-project.properties` | настройки анализа |
-| `scripts/*.sh` | вся логика сборки, тестов, Docker и уведомлений; workflow только вызывают скрипты |
+| `pom.xml`, `mvnw` | сборка и зависимости: Maven и Maven Wrapper |
+| `scripts/*.sh` | вся логика сборки (через `./mvnw`), тестов, Docker и уведомлений; workflow только вызывают скрипты |
 
 Основная ветка в обоих workflow: `main`. Если в репозитории основная ветка называется иначе, замените имя в `on:` обоих файлов.
 
@@ -46,8 +47,8 @@ flowchart LR
 | GitHub Release со ссылкой на образ и тегом | `scripts/release-notes.sh`, `gh release create` |
 | Артефакт в релизе | `access-control-<версия>.jar`, `init.sql`, `fill.sql`, `SHA256SUMS` |
 | Секреты | `DOCKERHUB_*`, `TELEGRAM_*`, `SONAR_TOKEN` берутся из Repository Secrets |
-| Кэширование | `actions/cache` для компилятора Kotlin и `lib/` |
-| Бонус: fat JAR | `app.jar` содержит Kotlin, `kotlinx-cli` и драйвер H2; запускается `java -jar` без `lib/` и classpath |
+| Кэширование | кэш `~/.m2` через `actions/setup-java` (`cache: maven`) |
+| Бонус: fat JAR | `target/app.jar` (Spring Boot fat jar) содержит Kotlin, Spring, `kotlinx-cli` и драйвер H2; запускается `java -jar` без `lib/` и classpath |
 
 Версия образа и релиза: `v1.0.<номер запуска CD>`; образ также получает тег `latest`.
 
@@ -89,12 +90,14 @@ flowchart LR
 | `denied: requested access to the resource is denied` при публикации | неверный `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`, токен без права записи или репозиторий создан под другим именем |
 | `Не удалось отправить уведомление в Telegram (HTTP 400)` | неверный `TELEGRAM_CHAT_ID` или бот не получал сообщений от этого чата |
 | Повторный запуск CD после частичного успеха | номер запуска (`run_number`) тот же, релиз с таким тегом может уже существовать: запустить CD заново через новый push или удалить неполный релиз и тег |
-| Нужно проверить образ вручную | `bash scripts/build.sh && bash scripts/docker-build.sh <имя:тег> && bash scripts/docker-test.sh <имя:тег>` |
+| Нужно проверить образ вручную | `bash scripts/build.sh && bash scripts/docker-build.sh <имя:тег> && bash scripts/docker-test.sh <имя:тег>` (jar берётся из `target/app.jar`) |
 
-## 5. Что было проверено при разработке
+## 5. Что было проверено при разработке (до миграции на Maven)
 
 * Синтаксис и выражения workflow проверены `actionlint` 1.7.12 (с `shellcheck` для встроенных команд), все скрипты в `scripts/` проходят `shellcheck` без замечаний.
 * Сборка, 217 модульных тестов и 16 сквозных тестов проходят с Kotlin 2.4.20.
 * fat jar запускается из пустого каталога без `lib/` и classpath (коды 0, 5, 1).
 * Команды `Dockerfile` для создания базы из `app.jar` выполнены вручную; `docker-test.sh` и `docker-build.sh` проверены на подставном `docker`, включая случай расхождения кодов; `notify-telegram.sh` проверен на локальном макете API Telegram (успех, ошибка, пропуск, HTTP 400, недоступный сервер, отсутствие токена).
 * **Не проверялись** (требуют реальных аккаунтов и сервисов): сборка образа настоящим Docker, публикация в Docker Hub, анализ SonarCloud, создание релиза и доставка сообщений в Telegram. Первый реальный запуск покажет возможные ошибки настройки секретов.
+
+> После миграции на Spring Boot и Maven (лабораторная №7) сборка и тесты выполняются через `./mvnw`, см. `doc/lab7/spring-maven.md`. Пункты выше про `kotlinc`, `lib/` и 217 тестов описывают состояние до миграции.

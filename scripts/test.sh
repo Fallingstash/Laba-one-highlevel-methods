@@ -1,16 +1,19 @@
 #!/bin/bash
-# Сквозные тесты: создают тестовую базу, запускают app.jar и проверяют код ответа.
+# Сквозные тесты: создают тестовую базу, запускают target/app.jar и проверяют код ответа (нужна сборка).
 cd "$(dirname "$0")/.." || exit 1
 source scripts/config.sh
+[ -f "$APP_JAR" ] || { echo "Нет $APP_JAR: сначала bash scripts/build.sh" >&2; exit 1; }
 
-TEST_DB_DIR=./build/test-db
+TEST_DB_DIR=./target/test-db
 export ACCESS_DB_PATH="$TEST_DB_DIR/access"
+# журнал тестовых запусков пишется в build-каталог, а не в ./logs
+export ACCESS_LOG_PATH="$TEST_DB_DIR/all-runs.log"
 
 # обычная база (схема + данные) и «пустая» база без таблиц (для ошибки SQL)
 ACCESS_DB_PATH="$TEST_DB_DIR/access" bash scripts/init-db.sh >/dev/null
 rm -f "$TEST_DB_DIR/empty.mv.db"
 printf 'SELECT 1;\n' > "$TEST_DB_DIR/empty.sql"
-java -cp "$H2" org.h2.tools.RunScript -url "jdbc:h2:file:$TEST_DB_DIR/empty" -user sa -password "" -script "$TEST_DB_DIR/empty.sql"
+h2_run_script "jdbc:h2:file:$TEST_DB_DIR/empty" "$TEST_DB_DIR/empty.sql"
 
 pass=0
 total=0
@@ -20,7 +23,7 @@ total=0
 check() {
     local name="$1" expected="$2"
     shift 2
-    java -jar app.jar "$@" >/dev/null 2>&1
+    java -jar "$APP_JAR" "$@" >/dev/null 2>&1
     local code=$?
     total=$((total + 1))
     if [ "$code" -eq "$expected" ]; then
@@ -55,6 +58,17 @@ check "объём отрицательный"   7 --login alice --password qwert
 # справке база не нужна
 ACCESS_DB_PATH="$TEST_DB_DIR/missing" \
 check "справка без базы"      1 --help
+
+# приложение «тихое»: в консоль (stdout и stderr) ничего не попадает, журнал пишется в файл
+LOG_FILE_FOR_TEST="$TEST_DB_DIR/app.log"
+rm -f "$LOG_FILE_FOR_TEST"
+output=$(ACCESS_LOG_PATH="$LOG_FILE_FOR_TEST" java -jar "$APP_JAR" --login alice --password qwerty --action read --resource A.B.C --volume 10 2>&1)
+total=$((total + 1))
+if [ -z "$output" ]; then echo "OK   при успехе в консоль ничего не выводится"; pass=$((pass + 1)); else echo "FAIL в консоль выведено: $output"; fi
+total=$((total + 1))
+if [ -s "$LOG_FILE_FOR_TEST" ]; then echo "OK   журнал записан в файл"; pass=$((pass + 1)); else echo "FAIL журнал не записан в $LOG_FILE_FOR_TEST"; fi
+total=$((total + 1))
+if grep -q "qwerty" "$LOG_FILE_FOR_TEST"; then echo "FAIL пароль попал в журнал"; else echo "OK   пароль в журнал не попадает"; pass=$((pass + 1)); fi
 
 echo "$pass/$total"
 [ "$pass" -eq "$total" ]
