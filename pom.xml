@@ -33,6 +33,18 @@
             <artifactId>spring-boot-starter</artifactId>
         </dependency>
 
+        <!-- JPA: Spring Data JPA + Hibernate + HikariCP -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+
+        <!-- Миграции схемы БД (поддержка H2 входит в flyway-core) -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+        </dependency>
+
         <!-- Поддержка Kotlin в Spring -->
         <dependency>
             <groupId>org.jetbrains.kotlin</groupId>
@@ -87,12 +99,25 @@
                     <compilerPlugins>
                         <!-- all-open для классов с аннотациями Spring (@Component, @Configuration, ...) -->
                         <plugin>spring</plugin>
+                        <!-- конструктор без аргументов для @Entity (требование JPA) -->
+                        <plugin>jpa</plugin>
                     </compilerPlugins>
+                    <pluginOptions>
+                        <!-- Hibernate создаёт прокси сущностей, поэтому классы не должны быть final -->
+                        <option>all-open:annotation=jakarta.persistence.Entity</option>
+                        <option>all-open:annotation=jakarta.persistence.Embeddable</option>
+                        <option>all-open:annotation=jakarta.persistence.MappedSuperclass</option>
+                    </pluginOptions>
                 </configuration>
                 <dependencies>
                     <dependency>
                         <groupId>org.jetbrains.kotlin</groupId>
                         <artifactId>kotlin-maven-allopen</artifactId>
+                        <version>${kotlin.version}</version>
+                    </dependency>
+                    <dependency>
+                        <groupId>org.jetbrains.kotlin</groupId>
+                        <artifactId>kotlin-maven-noarg</artifactId>
                         <version>${kotlin.version}</version>
                     </dependency>
                 </dependencies>

@@ -9,17 +9,23 @@ import com.example.accesscontrol.domain.Grant
 import com.example.accesscontrol.domain.ResourcePath
 import com.example.accesscontrol.domain.UserAccount
 import java.sql.Connection
+import com.example.accesscontrol.infrastructure.StorageFailureTranslator
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.context.annotation.Lazy
 import org.springframework.stereotype.Repository
 
 @Repository
-class JdbcUserRepository @Autowired constructor(private val database: Database) : UserRepository {
+@ConditionalOnProperty(prefix = "access", name = ["storage"], havingValue = "jdbc")
+class JdbcUserRepository @Autowired constructor(@Lazy private val database: Database) : UserRepository {
 
     private class UserRow(val id: Int, val login: String, val credentials: Credentials)
 
-    override fun findByLogin(login: String): UserAccount? = database.withConnection { connection ->
-        val row = findUser(connection, login) ?: return@withConnection null
-        UserAccount(row.login, row.credentials, findGrants(connection, row.id))
+    override fun findByLogin(login: String): UserAccount? = StorageFailureTranslator.translate {
+        database.withConnection { connection ->
+            val row = findUser(connection, login) ?: return@withConnection null
+            UserAccount(row.login, row.credentials, findGrants(connection, row.id))
+        }
     }
 
     private fun findUser(connection: Connection, login: String): UserRow? =

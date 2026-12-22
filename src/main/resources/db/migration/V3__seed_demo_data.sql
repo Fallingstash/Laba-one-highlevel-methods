@@ -1,5 +1,5 @@
--- Test data (H2). Run after init.sql.
--- Passwords are stored only as SHA-256(salt + password): alice / qwerty, bob / hunter2.
+-- V3: демонстрационные данные (бывший scripts/fill.sql).
+-- Пароли хранятся только как SHA-256(salt + password): alice / qwerty, bob / hunter2.
 
 INSERT INTO users (login, algorithm, salt_hex, hash_hex) VALUES
     ('alice', 'SHA-256', '5cc8c530ea93bb53907ded1882305b8b', '7b50c883e6000b5f31f982ad632d23b5310ec432559a9382506fe0c33046564f'),

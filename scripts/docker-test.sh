@@ -54,8 +54,8 @@ check "справка перечисляет аргументы приложен
 # 4. неверный формат запуска: справка приложения и код 1 (а не 127 из kotlinx-cli)
 run_case "неверный формат запуска" 1 --bogus
 
-# 5. переменная окружения доходит до приложения: нет файла базы, код 9
-DOCKER_OPTS="-e ACCESS_DB_PATH=/nonexistent/db" \
+# 5. переменная окружения доходит до приложения: неверный пароль к базе, код 9
+DOCKER_OPTS="-e SPRING_DATASOURCE_PASSWORD=wrong" \
 run_case "ошибка подключения к базе" 9 --login alice --password qwerty --action read --resource A.B.C --volume 10
 
 echo "$pass/$total"

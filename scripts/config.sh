@@ -15,12 +15,8 @@ esac
 # Maven Wrapper: работает и без установленного Maven (sh: не зависит от бита «исполняемый» у файла)
 MVN="sh ./mvnw"
 
-# build_jar: собрать $APP_JAR, если его ещё нет
-build_jar() {
-    [ -f "$APP_JAR" ] || $MVN -B -ntp -q -DskipTests package
-}
-
 # h2_run_script <jdbc-url> <sql-файл>
+# Нужен только скриптам проверки: подготовить базу в «сломанном» состоянии.
 # Драйвер H2 лежит внутри fat jar (BOOT-INF/lib), поэтому обычный `java -cp app.jar` его не увидит.
 # PropertiesLauncher из Spring Boot открывает вложенные jar и запускает любой main-класс (loader.main).
 h2_run_script() {

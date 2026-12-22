@@ -1,5 +1,5 @@
 # Образ консольного приложения проверки доступа.
-# Собирается из готового target/app.jar (Spring Boot fat jar: все зависимости уже внутри),
+# Собирается из готового target/app.jar (Spring Boot fat jar: все зависимости и миграции Flyway уже внутри),
 # поэтому отдельной директории lib/ и classpath не нужно.
 FROM eclipse-temurin:21-jre
 
@@ -8,21 +8,15 @@ ENV LANG=C.UTF-8
 
 WORKDIR /app
 COPY target/app.jar /app/app.jar
-COPY scripts/init.sql scripts/fill.sql /tmp/sql/
 
 # Журнал приложения пишется в файл (в консоль ничего не выводится)
 ENV ACCESS_LOG_PATH=/app/logs/access-control.log
 
-# База H2 создаётся при сборке образа теми же скриптами, что и scripts/init-db.sh.
-# Драйвер H2 лежит внутри fat jar (BOOT-INF/lib), поэтому утилита RunScript запускается через PropertiesLauncher.
-# Приложение ищет базу в ./data/access (WORKDIR /app).
+# База H2 (./data/access) создаётся самим приложением: H2 создаёт файл, Flyway накатывает миграции.
+# Пробный запуск при сборке образа создаёт базу заранее (контейнеры стартуют быстро) и заодно проверяет,
+# что приложение работает: сборка падает, если код ответа не 0.
 RUN mkdir -p /app/data /app/logs \
- && for script in init.sql fill.sql; do \
-      java -cp /app/app.jar -Dloader.main=org.h2.tools.RunScript \
-        org.springframework.boot.loader.launch.PropertiesLauncher \
-        -url jdbc:h2:file:/app/data/access -user sa -password "" -script "/tmp/sql/$script" || exit 1; \
-    done \
- && rm -rf /tmp/sql \
+ && java -jar /app/app.jar --login alice --password qwerty --action read --resource A.B.C --volume 10 \
  && useradd --system --no-create-home --no-log-init app \
  && chown -R app /app/data /app/logs
 

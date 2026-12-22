@@ -41,11 +41,11 @@ flowchart LR
 | Анализ качества | SonarCloud (`sonarqube-scan-action`, `-Dsonar.qualitygate.wait=true`: провал quality gate роняет workflow) |
 | Telegram об успехе и об ошибке | job `notify` с `if: always()`, скрипт `scripts/notify-telegram.sh` |
 | `Dockerfile`, аргументы и коды завершения | `ENTRYPOINT ["java","-jar","/app/app.jar"]` в exec-форме, код приложения = код контейнера |
-| Проверка образа до публикации | job `docker`: шаг `scripts/docker-test.sh` запускает контейнеры: успех (0), отказ в доступе (5), справка (1), неверный формат запуска (1), недоступная база (9) |
+| Проверка образа до публикации | job `docker`: шаг `scripts/docker-test.sh` запускает контейнеры: успех (0), отказ в доступе (5), справка (1), неверный формат запуска (1), недоступная база (9, неверный пароль к базе) |
 | Публикация только после проверок того же коммита | `cd.yml`: `verify` повторяет все проверки для публикуемого коммита; `docker` и `release` имеют `needs` на него; публикация образа идёт после проверки контейнеров |
 | Образ и артефакт из одного коммита | jar собирается один раз в `verify`; SHA-256 передаётся через outputs и проверяется в `docker` и `release`; метка образа `org.opencontainers.image.revision` проверяется на равенство `GITHUB_SHA`; релиз создаётся с `--target $GITHUB_SHA` |
 | GitHub Release со ссылкой на образ и тегом | `scripts/release-notes.sh`, `gh release create` |
-| Артефакт в релизе | `access-control-<версия>.jar`, `init.sql`, `fill.sql`, `SHA256SUMS` |
+| Артефакт в релизе | `access-control-<версия>.jar`, `SHA256SUMS` (база создаётся приложением, миграции внутри jar) |
 | Секреты | `DOCKERHUB_*`, `TELEGRAM_*`, `SONAR_TOKEN` берутся из Repository Secrets |
 | Кэширование | кэш `~/.m2` через `actions/setup-java` (`cache: maven`) |
 | Бонус: fat JAR | `target/app.jar` (Spring Boot fat jar) содержит Kotlin, Spring, `kotlinx-cli` и драйвер H2; запускается `java -jar` без `lib/` и classpath |

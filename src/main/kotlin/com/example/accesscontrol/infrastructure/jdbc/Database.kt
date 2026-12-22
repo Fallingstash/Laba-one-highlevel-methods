@@ -9,8 +9,9 @@ import java.sql.SQLException
 /**
  * Подключение к базе через стандартный JDBC. Соединение открывается лениво (при первом запросе),
  * поэтому, например, вывод справки не требует базы. Закрывается через [close].
+ * Класс open: Spring создаёт ленивый прокси (@Lazy) в режиме access.storage=jdbc.
  */
-class Database(
+open class Database(
     private val url: String,
     private val user: String = "sa",
     private val password: String = ""
@@ -22,7 +23,7 @@ class Database(
      * Выполняет [block] с открытым соединением. Ошибка подключения превращается в
      * [StorageFailureKind.CONNECTION], ошибка запроса (SQLException) в [StorageFailureKind.QUERY].
      */
-    fun <T> withConnection(block: (Connection) -> T): T {
+    open fun <T> withConnection(block: (Connection) -> T): T {
         val connection = open()
         try {
             return block(connection)

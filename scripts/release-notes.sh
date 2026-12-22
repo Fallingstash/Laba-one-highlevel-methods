@@ -26,16 +26,11 @@ echo \$?
 
 ### Запуск fat JAR (без lib/ и classpath)
 
-В файл \`access-control-$VERSION.jar\` (Spring Boot) упакованы все зависимости: Kotlin, kotlinx-cli, Spring, Logback и драйвер H2. Базу данных создают скриптами из этого же релиза, используя сам jar (драйвер лежит внутри, поэтому утилита H2 запускается через \`PropertiesLauncher\`):
+В файл \`access-control-$VERSION.jar\` (Spring Boot) упакованы все зависимости: Kotlin, kotlinx-cli, Spring, Hibernate, Flyway, Logback и драйвер H2. Подготовка базы не нужна: при первом запросе приложение само создаёт файл \`./data/access.mv.db\` и накатывает миграции Flyway (схема и демонстрационные данные).
 
 \`\`\`bash
-mkdir -p data
-for script in init.sql fill.sql; do
-  java -cp access-control-$VERSION.jar -Dloader.main=org.h2.tools.RunScript \\
-    org.springframework.boot.loader.launch.PropertiesLauncher \\
-    -url jdbc:h2:file:./data/access -user sa -password "" -script \$script
-done
 java -jar access-control-$VERSION.jar --login alice --password qwerty --action read --resource A.B.C --volume 10
+echo \$?
 \`\`\`
 
 Журнал работы пишется в файл \`./logs/access-control.log\` (другой путь: переменная окружения \`ACCESS_LOG_PATH\`), в консоль приложение ничего не выводит.

@@ -62,7 +62,6 @@ jobs:
         run: |
           mkdir -p dist
           cp target/app.jar dist/app.jar
-          cp scripts/init.sql scripts/fill.sql dist/
           echo "sha256=$(sha256sum target/app.jar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload build artifact
@@ -152,14 +151,13 @@ jobs:
         run: |
           mkdir release
           cp dist/app.jar "release/access-control-${VERSION}.jar"
-          cp dist/init.sql dist/fill.sql release/
-          (cd release && sha256sum "access-control-${VERSION}.jar" init.sql fill.sql > SHA256SUMS)
+          (cd release && sha256sum "access-control-${VERSION}.jar" > SHA256SUMS)
           bash scripts/release-notes.sh "$VERSION" "$IMAGE" "${{ needs.docker.outputs.digest }}" "$GITHUB_SHA" > release-notes.md
 
       - name: Create GitHub Release
         run: |
           gh release create "$VERSION" \
-            "release/access-control-${VERSION}.jar" release/init.sql release/fill.sql release/SHA256SUMS \
+            "release/access-control-${VERSION}.jar" release/SHA256SUMS \
             --target "$GITHUB_SHA" \
             --title "Access Control $VERSION" \
             --notes-file release-notes.md
