@@ -8,7 +8,7 @@ import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
 
-/** Проверка самой схемы из scripts/init.sql и данных из scripts/fill.sql: ограничения целостности. */
+/** Проверка самой схемы из миграций Flyway (V1, V2, V3): ограничения целостности. */
 class SchemaTest {
 
     private fun <T> withRawConnection(block: (Connection) -> T): T =

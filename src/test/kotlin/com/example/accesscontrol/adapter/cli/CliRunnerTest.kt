@@ -15,7 +15,7 @@ import java.nio.file.Files
 
 /**
  * Сквозные проверки «аргументы -> код ответа» внутри процесса: настоящий JDBC и H2 в памяти
- * со схемой и данными из scripts/init.sql и scripts/fill.sql, без exitProcess.
+ * со схемой и данными из миграций Flyway, без exitProcess.
  */
 class CliRunnerTest {
 

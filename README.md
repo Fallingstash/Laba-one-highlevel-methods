@@ -8,11 +8,11 @@
 ## Описание
 
 Консольное приложение на Kotlin (Spring Boot используется только как DI-контейнер и точка входа, сборка через Maven) проверяет, может ли пользователь выполнить действие над ресурсом.
-Пользователи, дерево ресурсов и права хранятся во встроенной файловой базе данных H2 и читаются через стандартный JDBC (`java.sql`, без ORM).
+Пользователи, дерево ресурсов и права хранятся во встроенной файловой базе данных H2. Данные читаются через **Spring Data JPA (Hibernate)**, схему и демонстрационные данные создают миграции **Flyway**. Прежняя реализация на чистом JDBC сохранена и включается свойством `access.storage=jdbc`.
 Программа работает «тихо»: выводит только справку, в остальных случаях возвращает статус-код.
 Пароли хранятся как SHA-256 с индивидуальной случайной солью.
 
-Подробности: схема и ER-диаграмма, выбор СУБД, изменения в коде в `doc/lab6/sql-plan.md`; миграция на Spring Boot и Maven в `doc/lab7/spring-maven.md`.
+Подробности: JPA, Flyway и анализ связности слоёв в `doc/lab8/jpa-flyway.md`; схема и ER-диаграмма, выбор СУБД, изменения в коде в `doc/lab6/sql-plan.md`; миграция на Spring Boot и Maven в `doc/lab7/spring-maven.md`.
 
 ## Требования к окружению
 
@@ -35,26 +35,28 @@ src/main/
 │   ├── adapter/cli/       CliRunner (@Component), CliApplicationRunner (CommandLineRunner), разбор аргументов,
 │   │                      справка, коды возврата, CliOutputConfig (@Configuration)
 │   └── infrastructure/    @Component Sha256PasswordHasher, SaltGenerator, HexCodec
-│       └── jdbc/          DatabaseConfig (@Configuration, @Bean Database), Database, DatabaseUrls,
-│                          @Repository JdbcUserRepository и JdbcResourceRepository
+│       ├── jpa/           JPA по умолчанию: сущности UserEntity, ResourceEntity, PermissionEntity,
+│       │                  репозитории Spring Data (JpaRepository), адаптеры JpaUserRepository и JpaResourceRepository
+│       ├── jdbc/          прежняя реализация (access.storage=jdbc): Database, JdbcUserRepository, JdbcResourceRepository
+│       └── StorageFailureTranslator   перевод сбоев JPA/Flyway/пула в StorageException (коды 9 и 10)
 └── resources/
-    ├── application.properties   настройки Spring Boot (без веб-сервера и баннера, пути к базе и журналу)
+    ├── application.properties   настройки Spring Boot, JPA и Flyway (путь к базе и журналу, переключатель хранилища)
+    ├── db/migration/            миграции Flyway: V1__init.sql (таблицы), V2__add_relations.sql (ключи, ограничения,
+    │                            индексы), V3__seed_demo_data.sql (демонстрационные данные)
     └── logback-spring.xml       логирование только в файл
 src/test/kotlin/…               модульные тесты JUnit 5 + ApplicationWiringTest (проверка DI)
                                 + tools/GenHash.kt (соль и хэш для нового пользователя, в приложение не входит)
 scripts/
-├── init.sql, fill.sql              схема и тестовые данные базы
-├── init-db.sh                      создание и заполнение базы
 ├── build.sh, run.sh, run-tests.sh, test.sh   сборка, запуск, модульные и сквозные тесты
-├── gen-hash.sh                     соль и хэш пароля для fill.sql
+├── gen-hash.sh                     соль и хэш пароля для миграции с новым пользователем
 ├── docker-build.sh, docker-test.sh           сборка и проверка Docker-образа
 ├── notify-telegram.sh, release-notes.sh      уведомления и текст релиза
 └── config.sh                       общие настройки скриптов
 .github/                        CI (ci.yml), CD (cd.yml), общий шаг setup (JDK 21 + кэш Maven)
 Dockerfile                      образ приложения (fat jar + база H2)
 sonar-project.properties        настройки анализа SonarCloud
-doc/                            lab2 (SOLID), lab5 (testable.md), lab6 (sql-plan.md), lab7 (spring-maven.md), ci-cd.md
-data/                           файл базы H2 (создаётся init-db.sh, в git не хранится)
+doc/                            lab2 (SOLID), lab5 (testable.md), lab6 (sql-plan.md), lab7 (spring-maven.md), lab8 (jpa-flyway.md), ci-cd.md
+data/                           файл базы H2 (создаётся приложением при первом запросе, в git не хранится)
 logs/                           журнал приложения (создаётся при запуске, в git не хранится)
 target/                         результат сборки Maven: target/app.jar (в git не хранится)
 ```
@@ -66,12 +68,13 @@ target/                         результат сборки Maven: target/ap
 
 ```bash
 ./mvnw clean package -DskipTests   # собрать fat jar: target/app.jar (в Windows: mvnw.cmd ...)
-bash scripts/init-db.sh            # создать и заполнить базу (data/access.mv.db)
 java -jar target/app.jar --login alice --password qwerty --action read --resource A.B.C --volume 10
 echo $?                            # 0
 ```
 
-То же через скрипты: `bash scripts/build.sh`, `bash scripts/init-db.sh`, `bash scripts/run.sh <аргументы>`.
+То же через скрипты: `bash scripts/build.sh`, `bash scripts/run.sh <аргументы>`.
+
+Базу создавать не нужно: при первом запросе H2 создаёт файл `./data/access.mv.db`, а Flyway автоматически накатывает миграции (схема и демонстрационные пользователи).
 Запуск без jar: `./mvnw spring-boot:run -Dspring-boot.run.arguments="--login alice --password qwerty --action read --resource A.B.C --volume 10"`.
 
 Файл базы по умолчанию `./data/access.mv.db` (путь считается от текущего каталога, поэтому запускать из корня проекта). Другой файл: переменная окружения `ACCESS_DB_PATH` (путь без расширения), её понимают и приложение, и `init-db.sh`.
@@ -107,9 +110,9 @@ echo $?                            # 0
 | Некорректный формат ресурса или объёма | 7 |
 | Превышение максимального объёма | 8 |
 | Ошибка подключения к базе данных | 9 |
-| Ошибка SQL-запроса | 10 |
+| Ошибка SQL-запроса или миграции | 10 |
 
-## Тестовые данные (`scripts/fill.sql`)
+## Тестовые данные (миграция `V3__seed_demo_data.sql`)
 
 ```
 A (100)
@@ -125,7 +128,7 @@ Docs (200)
 | `alice` | `qwerty` | `A`: read, write |
 | `bob` | `hunter2` | `A.B`: read; `Docs`: execute |
 
-Новый пользователь: `bash scripts/gen-hash.sh <логин> <пароль>` (запускает `GenHash` через Maven) и вписать соль и хэш в `scripts/fill.sql`.
+Новый пользователь: `bash scripts/gen-hash.sh <логин> <пароль>` (запускает `GenHash` через Maven) и добавить пользователя новой миграцией Flyway (`V4__...sql`). Уже применённые миграции менять нельзя: Flyway проверяет их контрольные суммы.
 
 ## Тесты
 
@@ -134,7 +137,8 @@ bash scripts/run-tests.sh   # модульные тесты JUnit 5 через .
 bash scripts/test.sh        # сквозные: создают тестовую базу в target/test-db, запускают target/app.jar (нужна сборка)
 ```
 
-* Модульные тесты используют `scripts/init.sql` и `scripts/fill.sql`, поэтому проверяются и SQL, и схема.
+* Схему и данные тестов создают те же миграции Flyway, поэтому проверяются и SQL, и схема (`SchemaTest`), и соответствие сущностей JPA схеме (Hibernate `validate`).
+* `JpaRepositoriesTest` и `JpaAdaptersTest` (`@DataJpaTest`) проверяют репозитории Spring Data и адаптеры портов, `JdbcStorageModeTest` проверяет переключение на JDBC.
 * `ApplicationWiringTest` поднимает настоящий контекст Spring (`@SpringBootTest`) и проверяет, что зависимости внедрены контейнером и приложение отвечает правильными кодами.
 * Один класс: `bash scripts/run-tests.sh -Dtest=ResourcePathTest`.
 * Отчёты: `target/surefire-reports`.
@@ -148,7 +152,6 @@ bash scripts/test.sh        # сквозные: создают тестовую 
 
 ```bash
 bash scripts/build.sh          # ./mvnw clean package -DskipTests -> target/app.jar (fat jar: Spring Boot, Kotlin, kotlinx-cli, H2 внутри)
-bash scripts/init-db.sh        # создать базу (один раз)
 bash scripts/run-tests.sh      # модульные тесты JUnit (./mvnw test)
 bash scripts/test.sh           # тесты всего приложения (создаёт тестовую базу в target/test-db)
 ```
@@ -164,7 +167,7 @@ bash scripts/docker-test.sh <DOCKERHUB_USERNAME>/access-control:v1.0.0   # пр�
 ```
 
 Аргументы после имени образа передаются приложению (`ENTRYPOINT` в exec-форме), код завершения контейнера равен коду приложения.
-Образ содержит готовую базу H2 (создаётся при сборке образа теми же `init.sql` и `fill.sql`). Журнал внутри контейнера пишется в `/app/logs/access-control.log`, в консоль ничего не выводится.
+Образ содержит готовую базу H2: её создаёт пробный запуск приложения при сборке образа (миграции Flyway). Журнал внутри контейнера пишется в `/app/logs/access-control.log`, в консоль ничего не выводится.
 
 Публичный репозиторий образов: https://hub.docker.com/r/<DOCKERHUB_USERNAME>/access-control
 
@@ -195,8 +198,9 @@ bash scripts/docker-test.sh <DOCKERHUB_USERNAME>/access-control:v1.0.0   # пр�
 * `kotlinx-cli` при ошибке аргументов сам завершает процесс с кодом 127, поэтому форма аргументов проверяется до вызова библиотеки; при ошибке выводится справка и возвращается код 1.
 * Значения `--action` и `--volume` читаются как строки и проверяются сценарием, чтобы получать коды 4 и 7.
 * Объём `0` допустим; отрицательный и нечисловой объём даёт код 7.
-* Подключение к базе ленивое: справка (`-h`) работает без базы.
-* `IFEXISTS=TRUE` в URL: отсутствие файла базы это ошибка подключения (код 9), а не молчаливое создание пустой базы.
+* Подключение к базе, Hibernate и миграции ленивые (`spring.main.lazy-initialization=true`, `@Lazy` у репозиториев Spring Data): справка (`-h`) работает без базы.
+* Файл базы создаётся автоматически (`IFEXISTS` убран), Flyway накатывает миграции при первом запросе. Код 9 означает, что до базы не достучались (например, неверный пароль `SPRING_DATASOURCE_PASSWORD` или недоступный каталог), код 10 означает ошибку SQL или миграции (например, в схеме уже есть чужая таблица без истории Flyway).
+* Hibernate работает в режиме `validate`: схему меняет только Flyway.
 * Пока база недоступна, код 9 или 10 возвращается раньше проверок формата (пользователя ищут первым).
 * Встроенная H2 открывается одним процессом: два одновременных запуска на одном файле дадут второму код 9.
 * Значение аргумента `-h` или `--help` (например, пароль) воспринимается как запрос справки.

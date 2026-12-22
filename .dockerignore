@@ -1,4 +1,2 @@
 *
 !target/app.jar
-!scripts/init.sql
-!scripts/fill.sql

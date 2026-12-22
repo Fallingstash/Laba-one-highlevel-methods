@@ -1,18 +1,20 @@
 package com.example.accesscontrol.support
 
 import com.example.accesscontrol.infrastructure.jdbc.Database
-import org.h2.tools.RunScript
-import java.nio.charset.StandardCharsets
+import org.flywaydb.core.Flyway
 import java.util.UUID
 
-/** Базы H2 в памяти для тестов. Тесты запускаются из корня проекта, поэтому скрипты берутся по относительному пути. */
+/** Базы H2 в памяти для тестов. Схема и данные создаются теми же миграциями Flyway, что и в приложении. */
 object TestDatabase {
 
-    /** URL новой базы в памяти со схемой и данными из scripts/init.sql и scripts/fill.sql. */
+    /** URL новой базы в памяти со схемой и данными из миграций src/main/resources/db/migration. */
     fun filledUrl(): String {
         val url = memoryUrl()
-        RunScript.execute(url, USER, PASSWORD, "scripts/init.sql", StandardCharsets.UTF_8, false)
-        RunScript.execute(url, USER, PASSWORD, "scripts/fill.sql", StandardCharsets.UTF_8, false)
+        Flyway.configure()
+            .dataSource(url, USER, PASSWORD)
+            .locations("classpath:db/migration")
+            .load()
+            .migrate()
         return url
     }
 
